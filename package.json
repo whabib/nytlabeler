@@ -21,7 +21,7 @@
     "express-rate-limit": "^8.7.0",
     "labeler": "git+https://github.com/whabib/labeler.git#c5cd8f8b0f011a42a59ddac3bd3a06cb50edeff0",
     "pg": "^8.12.0",
-    "ws": "^8.17.1"
+    "ws": "^8.23.1"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
