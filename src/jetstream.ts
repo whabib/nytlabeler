@@ -1,10 +1,11 @@
 import pg from 'pg';
 import WebSocket from 'ws';
 import { DATABASE_URL, DID, ENV, FIREHOSE_FALLBACK_URLS, FIREHOSE_URL, WANTED_COLLECTION } from './config.js';
-import { loadSetting, lookupArticle, normalizeNytUrl, type ArticleMatch } from './database.js';
+import { loadSetting, lookupArticle, normalizeNytUrl } from './database.js';
 import { LeaderElection, type LeaderClient } from './firehose-leader.js';
-import { issueLabelsForPost, stats } from './labeler.js';
+import { issueLabelsForPost, stats, type ArticleMetadata } from './labeler.js';
 import { extractShortLinks, resolveShortLink } from './short-links.js';
+import { sectionsFromUrl } from './url-sections.js';
 
 export let socket: WebSocket | null = null;
 let reconnectDelay = 1000;
@@ -368,7 +369,8 @@ function connect() {
         console.log('🔍 [NYT LINK] Detected NY Times URL(s) in post %s: %s', postUri, nytUrls.join(', '));
 
         // Look up each distinct article once; links often differ only by tracking parameters
-        const articles = new Map<number, ArticleMatch>();
+        // By article id, or by URL for stories that aren't in the database
+        const articles = new Map<number | string, ArticleMetadata>();
         for (const url of new Set(nytUrls.map(normalizeNytUrl))) {
           try {
             const article = await lookupArticle(url);
@@ -380,6 +382,11 @@ function connect() {
               articles.set(article.id, article);
             } else {
               console.log('🫙 [NO DB MATCH] URL not found in database: %s', url);
+              const fromUrl = await sectionsFromUrl(url);
+              if (fromUrl) {
+                console.log('🧭 [URL MATCH] Using the URL\'s section: %s [Section: %s, Subsection: %s]', url, fromUrl.section, fromUrl.subsection || 'None');
+                articles.set(url, { id: null, ...fromUrl, title: null, authors: [] });
+              }
             }
           } catch (err) {
             console.error('❌ Error processing link %s for post %s:', url, postUri, err);

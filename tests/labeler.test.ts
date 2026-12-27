@@ -144,6 +144,8 @@ describe('Labeler Logic', () => {
           { id: 101, section: 'opinion', subsection: null, authors: ['Ross Douthat'], title: 'Column One' },
           { id: 102, section: 'Opinion', subsection: 'Politics', authors: ['Jamelle Bouie', 'Ross Douthat'], title: 'Column Two' },
           { id: 101, section: 'opinion', subsection: null, authors: ['Ross Douthat'], title: 'Column One' },
+          // Not in the database, labeled from its URL: no article to record
+          { id: null, section: 'opinion', subsection: 'politics', authors: [], title: null },
         ],
       );
     } finally {

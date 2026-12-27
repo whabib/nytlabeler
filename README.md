@@ -1,6 +1,6 @@
 # NY Times Bluesky Labeler (`nytlabeler`)
 
-An automated, custom social media post labeler for the AT Protocol (Bluesky) social network. It listens to the live ATProto Jetstream firehose, detects posts referencing article links from *The New York Times*, looks up corresponding metadata in a Cloud SQL PostgreSQL database (`nytdata`), and issues section, subsection, and author labels dynamically.
+An automated, custom social media post labeler for the AT Protocol (Bluesky) social network. It listens to the live ATProto Jetstream firehose, detects posts referencing article links from *The New York Times*, looks up corresponding metadata in a Cloud SQL PostgreSQL database (`nytdata`), falling back to the section in the story's URL, and issues section, subsection, and author labels dynamically.
 
 It includes a monitoring dashboard and a automated publishing workflow, designed for containerization and deployment to Google Cloud Run.
 
@@ -15,6 +15,7 @@ Most recent work has moved from Gemini to Claude Opus 5.5, pairing with Github C
 
 * **Real-time Firehose Tracking**: Uses a native JSON-over-WebSocket subscriber to Jetstream public endpoints to consume post creations with maximum resiliency.
 * **Precise Match Engine**: Sanitizes/normalizes URLs to match canonical database storage and joins articles with authors.
+* **URL Fallback**: When a story isn't in the database, its section and subsection come from its URL (`/2026/11/18/us/politics/...`). Only categories already in the database are used, since those have label definitions. These stories get no author labels, and aren't counted in Reports or the top stories posts.
 * **Refined Taxonomy Scope**:
   * Emits raw section and subsection labels cleanly with no prefixes (e.g., `travel`, `review`).
   * Emits author labels *only* for authors of `opinion` section pieces who have written more than one total article in the database (e.g., `ross-douthat`).
@@ -69,7 +70,7 @@ CREATE UNIQUE INDEX "_ArticleToAuthor_AB_unique" ON "_ArticleToAuthor"("A", "B")
 The service creates these in the `labeler` schema at startup, one per environment (e.g. `_development`):
 
 - **`labeler.labels_<environment>`**: the signed labels, owned by the labeler library. Their ids are the `subscribeLabels` sequence numbers.
-- **`labeler.post_articles_<environment>`**: which nytdata articles each labeled post linked, for metrics. It has one row per (post, article) with the post `uri`, `author_did`, `article_id` (`"Article".id`) and `created_at`. It covers posts labeled from September 2026 on. Recording is best-effort and never holds up labeling.
+- **`labeler.post_articles_<environment>`**: which nytdata articles each labeled post linked, for metrics (stories labeled from their URL alone have no article, so they aren't recorded). It has one row per (post, article) with the post `uri`, `author_did`, `article_id` (`"Article".id`) and `created_at`. It covers posts labeled from September 2026 on. Recording is best-effort and never holds up labeling.
 
 ```sql
 -- Most-shared articles in the last week

@@ -71,6 +71,7 @@ describe('Firehose leadership', () => {
   const heldHandshakes: ((accept: boolean, code?: number) => void)[] = [];
   const stuckLabels: (() => void)[] = [];
   let lookups = 0;
+  let inDatabase = true; // Whether article lookups find the story
   let lockFree = false;
   let clients: FakeClient[] = [];
   const created: string[] = [];
@@ -106,9 +107,12 @@ describe('Firehose leadership', () => {
 
     pool.query = (async (sql: string) => {
       if (sql.includes('"_Settings"')) return { rows: savedSetting === null ? [] : [{ value: savedSetting }] };
+      if (sql.includes('SELECT DISTINCT section')) return { rows: [{ section: 'us' }, { section: 'world' }] };
+      if (sql.includes('SELECT DISTINCT subsection')) return { rows: [{ subsection: 'politics' }] };
       if (sql.includes('FROM "Article"')) {
         lookups++;
         await wait(lookupDelayMs);
+        if (!inDatabase) return { rows: [] };
         return {
           rows: [{ id: 1, url: 'https://www.nytimes.com/x', section: 'us', subsection: null, title: 'T', author_name: null }],
         };
@@ -129,6 +133,7 @@ describe('Firehose leadership', () => {
   beforeEach(async () => {
     savedSetting = 'true';
     lookupDelayMs = 0;
+    inDatabase = true;
     labelDelayMs = 0;
     lookups = 0;
     lockFree = false;
@@ -567,6 +572,21 @@ describe('Firehose leadership', () => {
     await wait(50);
     assert.strictEqual(lookups, 1, "Only the other account's post is looked up");
     assert.deepStrictEqual(created, ['us']);
+  });
+
+  test('labels a story that is not in the database from the section in its URL', async () => {
+    lockFree = true;
+    inDatabase = false;
+    startFirehoseListener();
+    await waitFor(() => open().length === 1 && stats.firehoseConnected);
+
+    sendNytPost(open()[0], 'no-section', 'https://www.nytimes.com/athletic/7889245/2026/12/27/world/');
+    sendNytPost(open()[0], 'unknown-section', 'https://www.nytimes.com/2026/12/27/made-up/story.html');
+    sendNytPost(open()[0], 'from-url', 'https://www.nytimes.com/2026/12/27/us/politics/story.html?smid=bs-share');
+    await waitFor(() => created.length >= 2);
+    await wait(50);
+    assert.strictEqual(lookups, 3, 'The database is tried first');
+    assert.deepStrictEqual(created, ['us', 'politics']);
   });
 
   test('labels a post while leading, but drops it if leadership is lost while it is processed', async () => {
