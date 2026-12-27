@@ -16,6 +16,8 @@ const {
 const { stats, setLabelerServer } = await import('../src/labeler.js');
 const { pool } = await import('../src/database.js');
 const { configureShortLinks } = await import('../src/short-links.js');
+const { metricsPool } = await import('../src/post-articles.js');
+const { configureStoryFeeds } = await import('../src/story-feeds.js');
 
 /** A pg Client stand-in whose advisory lock result the test controls. */
 class FakeClient extends EventEmitter {
@@ -72,6 +74,8 @@ describe('Firehose leadership', () => {
   const stuckLabels: (() => void)[] = [];
   let lookups = 0;
   let inDatabase = true; // Whether article lookups find the story
+  let feedXml = ''; // What the NYT feeds (never the real ones) contain
+  const saved: any[][] = [];
   let lockFree = false;
   let clients: FakeClient[] = [];
   const created: string[] = [];
@@ -105,7 +109,11 @@ describe('Firehose leadership', () => {
     });
     await new Promise<void>((resolve) => fallbackJetstream.on('listening', resolve));
 
-    pool.query = (async (sql: string) => {
+    pool.query = (async (sql: string, params: any[]) => {
+      if (sql.includes('INSERT INTO "Article"')) {
+        saved.push(params);
+        return { rows: [{ id: 77 }] };
+      }
       if (sql.includes('"_Settings"')) return { rows: savedSetting === null ? [] : [{ value: savedSetting }] };
       if (sql.includes('SELECT DISTINCT section')) return { rows: [{ section: 'us' }, { section: 'world' }] };
       if (sql.includes('SELECT DISTINCT subsection')) return { rows: [{ subsection: 'politics' }] };
@@ -134,6 +142,9 @@ describe('Firehose leadership', () => {
     savedSetting = 'true';
     lookupDelayMs = 0;
     inDatabase = true;
+    feedXml = '';
+    saved.length = 0;
+    configureStoryFeeds({ fetch: async () => new Response(feedXml) });
     labelDelayMs = 0;
     lookups = 0;
     lockFree = false;
@@ -587,6 +598,24 @@ describe('Firehose leadership', () => {
     await wait(50);
     assert.strictEqual(lookups, 3, 'The database is tried first');
     assert.deepStrictEqual(created, ['us', 'politics']);
+    assert.deepStrictEqual(saved, [], 'Not in the NYT feeds, so not saved');
+  });
+
+  test("saves a missing story the NYT feeds list, with the feed's headline and authors, and records the share", async (t) => {
+    const recorded: any[][] = [];
+    t.mock.method(metricsPool, 'query', async (_sql: string, params: any[]) => { recorded.push(params); return { rows: [] }; });
+    const url = `https://www.nytimes.com/${new Date().toISOString().slice(0, 10).replaceAll('-', '/')}/us/politics/new.html`;
+    feedXml = `<item><title>The Real Headline</title><link>${url}</link><dc:creator>Jane Doe and John Roe</dc:creator></item>`;
+    lockFree = true;
+    inDatabase = false;
+    startFirehoseListener();
+    await waitFor(() => open().length === 1 && stats.firehoseConnected);
+
+    sendNytPost(open()[0], 'new-story', `${url}?smid=bs-share`);
+    await waitFor(() => recorded.length > 0);
+    assert.deepStrictEqual(saved, [[url, 'us', 'politics', 'The Real Headline', ['Jane Doe', 'John Roe']]]);
+    assert.deepStrictEqual(created, ['us', 'politics']);
+    assert.deepStrictEqual(recorded, [['at://did:plc:poster/app.bsky.feed.post/new-story', 'did:plc:poster', [77]]]);
   });
 
   test('labels a post while leading, but drops it if leadership is lost while it is processed', async () => {

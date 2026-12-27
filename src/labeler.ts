@@ -113,10 +113,10 @@ export async function prepareLabelStore(): Promise<void> {
  * @param uri The ATProto URI of the post, e.g. at://did:plc:xxx/app.bsky.feed.post/yyy
  * @param authorDid The DID of the post's author
  * @param postText The text content of the post
- * @param metadata The article metadata from the database, or from the URL when it isn't there
+ * @param metadata The article metadata from the database, or from the URL and NYT feeds when it isn't there
  */
 export interface ArticleMetadata {
-  /** The article's id in nytdata ("Article".id); null when its section came from the URL. */
+  /** The article's id in nytdata ("Article".id); null when the story isn't there. */
   id: number | null;
   section: string;
   subsection: string | null;

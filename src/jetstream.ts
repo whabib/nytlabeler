@@ -1,10 +1,11 @@
 import pg from 'pg';
 import WebSocket from 'ws';
 import { DATABASE_URL, DID, ENV, FIREHOSE_FALLBACK_URLS, FIREHOSE_URL, WANTED_COLLECTION } from './config.js';
-import { loadSetting, lookupArticle, normalizeNytUrl } from './database.js';
+import { loadSetting, lookupArticle, normalizeNytUrl, saveArticle } from './database.js';
 import { LeaderElection, type LeaderClient } from './firehose-leader.js';
-import { issueLabelsForPost, stats, type ArticleMetadata } from './labeler.js';
+import { issueLabelsForPost, labelerServer, stats, type ArticleMetadata } from './labeler.js';
 import { extractShortLinks, resolveShortLink } from './short-links.js';
+import { findFeedStory } from './story-feeds.js';
 import { sectionsFromUrl } from './url-sections.js';
 
 export let socket: WebSocket | null = null;
@@ -385,7 +386,14 @@ function connect() {
               const fromUrl = await sectionsFromUrl(url);
               if (fromUrl) {
                 console.log('🧭 [URL MATCH] Using the URL\'s section: %s [Section: %s, Subsection: %s]', url, fromUrl.section, fromUrl.subsection || 'None');
-                articles.set(url, { id: null, ...fromUrl, title: null, authors: [] });
+                const story = await findFeedStory(url);
+                let id: number | null = null;
+                // Like labels and shares, stories are only saved outside dry-run mode
+                if (story && labelerServer) {
+                  id = await saveArticle({ url, ...fromUrl, ...story });
+                  if (id !== null) console.log('💾 [SAVED] Added "%s" to nytdata [Authors: %s]', story.title, story.authors.join(', '));
+                }
+                articles.set(id ?? url, { id, ...fromUrl, title: story?.title ?? null, authors: story?.authors ?? [] });
               }
             }
           } catch (err) {

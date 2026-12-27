@@ -92,6 +92,40 @@ export async function lookupArticle(url: string): Promise<ArticleMatch | null> {
 }
 
 /**
+ * Saves a story that isn't in the database, with its authors, and returns its id (null if
+ * that fails). The nytdata job updates stories by URL, so if it finds this one later it fills
+ * in its own details. One statement, so a story is never saved without its authors.
+ */
+export async function saveArticle(story: {
+  url: string; section: string; subsection: string | null; title: string; authors: string[];
+}): Promise<number | null> {
+  // Sorted, so two stories saved at once lock shared authors in the same order
+  const authors = [...new Set(story.authors)].sort();
+  try {
+    const { rows } = await pool.query(
+      `WITH article AS (
+         INSERT INTO "Article" (url, section, subsection, title) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (url) DO UPDATE SET title = COALESCE("Article".title, EXCLUDED.title)
+         RETURNING id
+       ), author AS (
+         INSERT INTO "Author" (name) SELECT unnest($5::text[])
+         ON CONFLICT (name) DO UPDATE SET name = EXCLUDED.name -- So existing authors are returned too
+         RETURNING id
+       ), link AS (
+         INSERT INTO "_ArticleToAuthor" ("A", "B") SELECT article.id, author.id FROM article, author
+         ON CONFLICT DO NOTHING
+       )
+       SELECT id FROM article`,
+      [normalizeNytUrl(story.url), story.section, story.subsection, story.title, authors],
+    );
+    return rows[0]?.id ?? null;
+  } catch (error) {
+    console.error('⚠️ Failed to save story %s:', story.url, error);
+    return null;
+  }
+}
+
+/**
  * How many opinion articles, or US politics articles, an author needs for their own label.
  * Raised from 2 to 5 on 2026-11-16; authors labeled before then keep their label definitions
  * (see getPreviouslyLabeledAuthors).
