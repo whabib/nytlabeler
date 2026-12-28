@@ -283,7 +283,7 @@ To maximize security, sensitive environment credentials are retrieved dynamicall
 * **VPC Connectivity (to VPC private IP `10.73.128.3`)**:
   - **Gen 2 Direct VPC Egress**: Use `--direct-vpc <network_name>`
   - **Serverless VPC Access**: Use `--vpc-connector <connector_name>`
-  - **Cloud SQL Auth Proxy fallback**: If neither network option is specified, the script automatically mounts the Cloud SQL Auth proxy instance (`--add-cloudsql-instances`) as a fallback integration, resolving sockets securely.
+  - **Cloud SQL Auth Proxy fallback**: If neither network option is specified, the script automatically mounts the Cloud SQL Auth proxy instance (`--set-cloudsql-instances`) as a fallback integration, resolving sockets securely.
 
 ### 4. Deploying on release (GitHub Actions)
 

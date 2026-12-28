@@ -155,7 +155,7 @@ network_flags() {
   elif [ -n "$VPC_CONNECTOR" ]; then
     echo "--vpc-connector" "$VPC_CONNECTOR" "--vpc-egress" "private-ranges-only"
   fi
-  echo "--add-cloudsql-instances" "${CLOUDSQL_INSTANCE_CONNECTION}"
+  echo "--set-cloudsql-instances" "${CLOUDSQL_INSTANCE_CONNECTION}"
 }
 
 # The base images come from Docker Hardened Images (dhi.io), which needs a Docker login.
