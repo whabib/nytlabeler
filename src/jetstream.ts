@@ -1,10 +1,12 @@
 import pg from 'pg';
 import WebSocket from 'ws';
 import { DATABASE_URL, DID, ENV, FIREHOSE_FALLBACK_URLS, FIREHOSE_URL, WANTED_COLLECTION } from './config.js';
-import { loadSetting, lookupArticle, normalizeNytUrl, type ArticleMatch } from './database.js';
+import { loadSetting, lookupArticle, normalizeNytUrl, saveArticle } from './database.js';
 import { LeaderElection, type LeaderClient } from './firehose-leader.js';
-import { issueLabelsForPost, stats } from './labeler.js';
+import { issueLabelsForPost, labelerServer, stats, type ArticleMetadata } from './labeler.js';
 import { extractShortLinks, resolveShortLink } from './short-links.js';
+import { findFeedStory } from './story-feeds.js';
+import { sectionsFromUrl } from './url-sections.js';
 
 export let socket: WebSocket | null = null;
 let reconnectDelay = 1000;
@@ -368,7 +370,8 @@ function connect() {
         console.log('🔍 [NYT LINK] Detected NY Times URL(s) in post %s: %s', postUri, nytUrls.join(', '));
 
         // Look up each distinct article once; links often differ only by tracking parameters
-        const articles = new Map<number, ArticleMatch>();
+        // By article id, or by URL for stories that aren't in the database
+        const articles = new Map<number | string, ArticleMetadata>();
         for (const url of new Set(nytUrls.map(normalizeNytUrl))) {
           try {
             const article = await lookupArticle(url);
@@ -380,6 +383,18 @@ function connect() {
               articles.set(article.id, article);
             } else {
               console.log('🫙 [NO DB MATCH] URL not found in database: %s', url);
+              const fromUrl = await sectionsFromUrl(url);
+              if (fromUrl) {
+                console.log('🧭 [URL MATCH] Using the URL\'s section: %s [Section: %s, Subsection: %s]', url, fromUrl.section, fromUrl.subsection || 'None');
+                const story = await findFeedStory(url);
+                let id: number | null = null;
+                // Like labels and shares, stories are only saved outside dry-run mode
+                if (story && labelerServer) {
+                  id = await saveArticle({ url, ...fromUrl, ...story });
+                  if (id !== null) console.log('💾 [SAVED] Added "%s" to nytdata [Authors: %s]', story.title, story.authors.join(', '));
+                }
+                articles.set(id ?? url, { id, ...fromUrl, title: story?.title ?? null, authors: story?.authors ?? [] });
+              }
             }
           } catch (err) {
             console.error('❌ Error processing link %s for post %s:', url, postUri, err);

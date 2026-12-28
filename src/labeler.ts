@@ -113,11 +113,11 @@ export async function prepareLabelStore(): Promise<void> {
  * @param uri The ATProto URI of the post, e.g. at://did:plc:xxx/app.bsky.feed.post/yyy
  * @param authorDid The DID of the post's author
  * @param postText The text content of the post
- * @param metadata The article metadata parsed from the database
+ * @param metadata The article metadata from the database, or from the URL and NYT feeds when it isn't there
  */
 export interface ArticleMetadata {
-  /** The article's id in nytdata ("Article".id). */
-  id: number;
+  /** The article's id in nytdata ("Article".id); null when the story isn't there. */
+  id: number | null;
   section: string;
   subsection: string | null;
   authors: string[];
@@ -210,7 +210,7 @@ export async function issueLabelsForPost(
       }
       console.log('✅ Successfully published labels for: %s', uri);
       // Not awaited: a slow metrics table must not hold up labeling (it logs its own failures)
-      void recordPostArticles(uri, authorDid, articles.map((article) => article.id));
+      void recordPostArticles(uri, authorDid, articles.flatMap((article) => article.id ?? []));
     } catch (error) {
       console.error('❌ Failed to publish labels for %s:', uri, error);
     }
